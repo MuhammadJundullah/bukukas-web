@@ -1,5 +1,14 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Akun BukuKas
+
+- Tidak ada halaman pendaftaran; endpoint sign-up Better Auth juga dinonaktifkan.
+- Salin `BETTER_AUTH_URL` dan `BETTER_AUTH_SECRET` dari `.env.example` ke `.env` lokal. Buat secret unik dengan `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Jangan gunakan secret development saat deploy.
+- Setelah database tersedia, jalankan `npm run db:migrate`, lalu `npm run db:seed-admin` satu kali.
+- Masuk ke platform dengan username `admin` dan kata sandi sementara `admin`. Kata sandi baru minimal 12 karakter wajib dibuat sebelum membuka dashboard.
+- Admin platform membuat organisasi dan akun admin pertama tiap organisasi. Admin organisasi melihat transaksi organisasinya dan membuat akun pencatat melalui **Kelola akun**.
+- Pencatat hanya memakai aplikasi mobile. API mobile ada di [docs/mobile-api.md](docs/mobile-api.md); transaksi dibatasi ke pemilik dan organisasinya, dan edit ditolak setelah lima menit.
+
 ## Getting Started
 
 First, run the development server:

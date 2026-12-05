@@ -1,0 +1,159 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+model FundSource {
+  id             String            @id @default(cuid())
+  organizationId String            @map("organization_id")
+  ownerId        String            @map("owner_id")
+  name           String            @db.VarChar(100)
+  description    String?           @db.VarChar(500)
+  isActive       Boolean           @default(true) @map("is_active")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  transactions   CashTransaction[]
+  owner          User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, name], map: "fund_sources_owner_name_key")
+  @@index([ownerId, isActive, name], map: "fund_sources_owner_active_name_idx")
+  @@index([organizationId, isActive, name], map: "fund_sources_organization_active_name_idx")
+  @@map("fund_sources")
+}
+
+model CashTransaction {
+  id             String          @id @default(cuid())
+  organizationId String          @map("organization_id")
+  ownerId        String          @map("owner_id")
+  fundSourceId   String          @map("fund_source_id")
+  type           TransactionType
+  date           DateTime        @db.Date
+  purpose        String          @db.VarChar(300)
+  amount         Decimal         @db.Decimal(14, 2)
+  receiptUrl     String?         @map("receipt_url") @db.VarChar(2048)
+  notes          String?         @db.VarChar(1000)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  fundSource   FundSource   @relation(fields: [fundSourceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  owner        User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Supports the newest-first transaction list and monthly cash summaries.
+  @@index([date(sort: Desc), createdAt(sort: Desc)], map: "cash_transactions_date_created_idx")
+  // Supports filtering by transaction type and date range.
+  @@index([type, date(sort: Desc)], map: "cash_transactions_type_date_idx")
+  // Supports transaction history and reporting by fund source.
+  @@index([fundSourceId, date(sort: Desc)], map: "cash_transactions_fund_date_idx")
+  // Tenant-scoped reads and date ranges must always include ownerId.
+  @@index([ownerId, date(sort: Desc)], map: "cash_transactions_owner_date_idx")
+  @@index([ownerId, type, date(sort: Desc)], map: "cash_transactions_owner_type_date_idx")
+  @@index([ownerId, fundSourceId, date(sort: Desc)], map: "cash_transactions_owner_fund_date_idx")
+  @@index([organizationId, date(sort: Desc)], map: "cash_transactions_organization_date_idx")
+  @@index([organizationId, ownerId, createdAt(sort: Desc)], map: "cash_transactions_organization_owner_created_idx")
+  // Supports chronological creation/audit views.
+  @@index([createdAt(sort: Desc)], map: "cash_transactions_created_at_idx")
+  @@map("cash_transactions")
+}
+
+model User {
+  id                 String    @id
+  name               String
+  email              String    @unique
+  emailVerified      Boolean   @default(false) @map("email_verified")
+  image              String?
+  username           String    @unique @db.VarChar(30)
+  displayUsername    String?   @map("display_username") @db.VarChar(30)
+  role               String    @default("TRANSACTOR") @db.VarChar(20)
+  organizationId     String?   @map("organization_id")
+  parentAdminId      String?   @map("parent_admin_id")
+  banned             Boolean   @default(false)
+  banReason          String?   @map("ban_reason")
+  banExpires         DateTime? @map("ban_expires")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  sessions     Session[]
+  accounts     Account[]
+  fundSources  FundSource[]
+  transactions CashTransaction[]
+  organization Organization?     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parentAdmin  User?             @relation("ManagedAccounts", fields: [parentAdminId], references: [id], onDelete: SetNull)
+  children     User[]            @relation("ManagedAccounts")
+
+  @@index([organizationId, role, parentAdminId], map: "user_organization_role_parent_idx")
+  @@map("user")
+}
+
+model Organization {
+  id           String            @id @default(cuid())
+  name         String            @db.VarChar(120)
+  slug         String            @unique @db.VarChar(80)
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+  users        User[]
+  fundSources  FundSource[]
+  transactions CashTransaction[]
+
+  @@index([name], map: "organizations_name_idx")
+  @@map("organizations")
+}
+
+model Session {
+  id             String   @id
+  expiresAt      DateTime @map("expires_at")
+  token          String   @unique
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  userId         String   @map("user_id")
+  impersonatedBy String?  @map("impersonated_by")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "session_user_id_idx")
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "account_user_id_idx")
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([identifier], map: "verification_identifier_idx")
+  @@map("verification")
+}
